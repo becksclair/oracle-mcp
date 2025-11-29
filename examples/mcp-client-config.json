@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "oracle": {
+      "command": "bun",
+      "args": ["run", "start"],
+      "cwd": "/home/bex/projects/oracle-mcp"
+    }
+  }
+}
