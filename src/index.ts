@@ -11,7 +11,8 @@ import { homedir } from "os";
 import { join } from "path";
 
 interface OracleConfig {
-  model: string;
+  model?: string;
+  models?: string[];
   reasoning?: string;
   command?: string;
 }
@@ -22,10 +23,24 @@ interface OracleMcpConfig {
 }
 
 const DEFAULT_ORACLE_CONFIG: OracleConfig = {
-  model: "gpt-5.1-codex-mini",
+  models: ["gpt-5.1-codex-mini"],
   reasoning: "medium",
   command: "codex",
 };
+
+/**
+ * Normalizes an OracleConfig to always have a models array.
+ * Supports backward compatibility with single model field.
+ */
+function normalizeModels(config: OracleConfig): string[] {
+  if (config.models && config.models.length > 0) {
+    return config.models;
+  }
+  if (config.model) {
+    return [config.model];
+  }
+  return [];
+}
 
 function loadConfig(): OracleMcpConfig {
   const configPath = join(homedir(), ".oracle-mcp.json");
@@ -106,7 +121,9 @@ server.registerCapabilities({
 });
 
 server.setRequestHandler(ListToolsRequestSchema, async () => {
-  const baseDescription = `Consult the oracle (${oracleConfig.model}) via ${oracleConfig.command || "oracle"} CLI`;
+  const models = normalizeModels(oracleConfig);
+  const modelStr = models.length === 1 ? models[0] : `${models.length} models`;
+  const baseDescription = `Consult the oracle (${modelStr}) via ${oracleConfig.command || "oracle"} CLI`;
   const reasoningPart = oracleConfig.reasoning
     ? ` with ${oracleConfig.reasoning}-level reasoning`
     : "";
@@ -143,55 +160,59 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const prompt = (args as Record<string, unknown>).prompt as string;
     const errors: string[] = [];
 
-    // Try each oracle in sequence (fallback)
-    for (let i = 0; i < oracleConfigs.length; i++) {
-      const cfg = oracleConfigs[i];
-      try {
-        const cmdName = cfg.command || "oracle";
-        const spawnArgs = buildOracleArgs(
-          cmdName,
-          cfg.model,
-          cfg.reasoning,
-          prompt
-        );
+    // Try each oracle in sequence, and within each oracle try each model (fallback)
+    for (let oracleIdx = 0; oracleIdx < oracleConfigs.length; oracleIdx++) {
+      const cfg = oracleConfigs[oracleIdx];
+      const models = normalizeModels(cfg);
 
-        const result = invokeOracle(cmdName, spawnArgs);
+      for (let modelIdx = 0; modelIdx < models.length; modelIdx++) {
+        const model = models[modelIdx];
+        try {
+          const cmdName = cfg.command || "oracle";
+          const spawnArgs = buildOracleArgs(
+            cmdName,
+            model,
+            cfg.reasoning,
+            prompt
+          );
 
-        if (result.error) {
-          throw result.error;
+          const result = invokeOracle(cmdName, spawnArgs);
+
+          if (result.error) {
+            throw result.error;
+          }
+
+          if (result.status !== 0) {
+            throw new Error(`Command failed with status ${result.status}`);
+          }
+
+          return {
+            content: [
+              {
+                type: "text",
+                text: result.stdout,
+              } as TextContent,
+            ],
+          };
+        } catch (error) {
+          const errorMsg = error instanceof Error ? error.message : String(error);
+          errors.push(
+            `Oracle ${oracleIdx + 1}, model ${modelIdx + 1} (${model}): ${errorMsg}`
+          );
         }
-
-        if (result.status !== 0) {
-          throw new Error(`Command failed with status ${result.status}`);
-        }
-
-        return {
-          content: [
-            {
-              type: "text",
-              text: result.stdout,
-            } as TextContent,
-          ],
-        };
-      } catch (error) {
-        const errorMsg = error instanceof Error ? error.message : String(error);
-        errors.push(`Oracle ${i + 1} (${cfg.model}): ${errorMsg}`);
-        // Continue to next oracle if available
-        if (i < oracleConfigs.length - 1) {
-          continue;
-        }
-        // All oracles failed, return accumulated errors
-        return {
-          content: [
-            {
-              type: "text",
-              text: `All oracles failed:\n${errors.join("\n")}`,
-            } as TextContent,
-          ],
-          isError: true,
-        };
       }
     }
+
+    // All oracles and models failed, return accumulated errors
+    return {
+      content: [
+        {
+          type: "text",
+          text: `All oracles failed:\n${errors.join("\n")}`,
+        } as TextContent,
+      ],
+      isError: true,
+    };
   }
 
   return {

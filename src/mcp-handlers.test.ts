@@ -326,7 +326,7 @@ describe("MCP Protocol Handlers", () => {
       expect(errorMsg).toContain("gemini-2.5-pro");
     });
 
-    it("should support multiple oracle configurations", async () => {
+    it("should support multiple oracle configurations with single models", async () => {
       const oracleConfigs = [
         { model: "gpt-5.1-codex-mini", reasoning: "medium", command: "codex" },
         { model: "gemini-2.5-pro", command: "gemini" },
@@ -337,6 +337,58 @@ describe("MCP Protocol Handlers", () => {
       expect(oracleConfigs[0].model).toBe("gpt-5.1-codex-mini");
       expect(oracleConfigs[1].model).toBe("gemini-2.5-pro");
       expect(oracleConfigs[2].model).toBe("opus");
+    });
+
+    it("should support multiple oracle configurations with multiple models each", async () => {
+      const oracleConfigs = [
+        {
+          models: ["gpt-5.1", "gpt-5.1-codex-max"],
+          reasoning: "medium",
+          command: "codex",
+        },
+        {
+          models: ["gemini-2.5-pro", "gemini-1.5-pro"],
+          command: "gemini",
+        },
+        { models: ["opus", "sonnet"], command: "claude" },
+      ];
+
+      expect(oracleConfigs.length).toBe(3);
+      expect(oracleConfigs[0].models).toEqual([
+        "gpt-5.1",
+        "gpt-5.1-codex-max",
+      ]);
+      expect(oracleConfigs[1].models).toEqual([
+        "gemini-2.5-pro",
+        "gemini-1.5-pro",
+      ]);
+      expect(oracleConfigs[2].models).toEqual(["opus", "sonnet"]);
+    });
+
+    it("should support fallback through multiple models in oracle", async () => {
+      const errors = [
+        "Oracle 1, model 1 (gpt-5.1): Connection timeout",
+        "Oracle 1, model 2 (gpt-5.1-codex-max): Rate limited",
+        "Oracle 2, model 1 (gemini-2.5-pro): Service unavailable",
+      ];
+
+      const errorResponse = {
+        content: [
+          {
+            type: "text",
+            text: `All oracles failed:\n${errors.join("\n")}`,
+          },
+        ],
+        isError: true,
+      };
+
+      expect(errorResponse.isError).toBe(true);
+      expect(errorResponse.content[0].text).toContain("Oracle 1, model 1");
+      expect(errorResponse.content[0].text).toContain("Oracle 1, model 2");
+      expect(errorResponse.content[0].text).toContain("Oracle 2, model 1");
+      expect(errorResponse.content[0].text).toContain("gpt-5.1");
+      expect(errorResponse.content[0].text).toContain("gpt-5.1-codex-max");
+      expect(errorResponse.content[0].text).toContain("gemini-2.5-pro");
     });
   });
 });

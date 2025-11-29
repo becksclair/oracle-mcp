@@ -21,9 +21,11 @@ Uses @modelcontextprotocol/sdk for MCP protocol implementation and stdio transpo
 ## Configuration
 The server reads `~/.oracle-mcp.json` if it exists to customize oracle models, reasoning support, and command names. Supports:
 - Single oracle: `oracle` field (backward compatible)
-- Multiple oracles with fallback: `oracles` array (tries each in sequence on failure)
+- Multiple oracles with fallback: `oracles` array (tries each oracle in sequence on failure)
+- Multiple models per oracle: each oracle can have `models` array (tries each model within oracle before moving to next oracle)
+- Backward compatible: still accepts single `model` field (normalized to `models` array internally)
 
-Default (when no config exists): single Codex oracle with model=gpt-5.1-codex-mini, reasoning=medium
+Default (when no config exists): single Codex oracle with models=["gpt-5.1-codex-mini"], reasoning=medium
 
 Example `~/.oracle-mcp.json` with single Codex:
 ```json
@@ -51,6 +53,27 @@ Example with fallback chain (tries Codex, then Gemini, then Claude):
     },
     {
       "model": "opus",
+      "command": "claude"
+    }
+  ]
+}
+```
+
+Example with multiple models per oracle (tries gpt-5.1, then gpt-5.1-codex-max within Codex):
+```json
+{
+  "oracles": [
+    {
+      "models": ["gpt-5.1", "gpt-5.1-codex-max"],
+      "reasoning": "medium",
+      "command": "codex"
+    },
+    {
+      "models": ["gemini-2.5-pro", "gemini-1.5-pro"],
+      "command": "gemini"
+    },
+    {
+      "models": ["opus", "sonnet"],
       "command": "claude"
     }
   ]

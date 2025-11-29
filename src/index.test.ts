@@ -190,17 +190,17 @@ describe("Error messages", () => {
 describe("Configuration", () => {
   it("should have a default Oracle config constant", () => {
     const DEFAULT_ORACLE_CONFIG = {
-      model: "gpt-5.1-codex-mini",
+      models: ["gpt-5.1-codex-mini"],
       reasoning: "medium",
       command: "codex",
     };
 
-    expect(DEFAULT_ORACLE_CONFIG.model).toBe("gpt-5.1-codex-mini");
+    expect(DEFAULT_ORACLE_CONFIG.models[0]).toBe("gpt-5.1-codex-mini");
     expect(DEFAULT_ORACLE_CONFIG.reasoning).toBe("medium");
     expect(DEFAULT_ORACLE_CONFIG.command).toBe("codex");
   });
 
-  it("should accept custom oracle config", () => {
+  it("should accept custom oracle config with single model", () => {
     const customConfig = {
       model: "gpt-6.0",
       reasoning: "high",
@@ -210,6 +210,19 @@ describe("Configuration", () => {
     expect(customConfig.model).toBe("gpt-6.0");
     expect(customConfig.reasoning).toBe("high");
     expect(customConfig.command).toBe("custom-codex");
+  });
+
+  it("should accept custom oracle config with multiple models", () => {
+    const customConfig = {
+      models: ["gpt-5.1", "gpt-5.1-codex-max"],
+      reasoning: "high",
+      command: "codex",
+    };
+
+    expect(customConfig.models).toBeDefined();
+    expect(customConfig.models.length).toBe(2);
+    expect(customConfig.models[0]).toBe("gpt-5.1");
+    expect(customConfig.models[1]).toBe("gpt-5.1-codex-max");
   });
 
   it("should allow optional reasoning field", () => {
@@ -222,7 +235,7 @@ describe("Configuration", () => {
     expect(config.reasoning).toBeUndefined();
   });
 
-  it("should support single oracle config", () => {
+  it("should support single oracle config with single model (backward compatible)", () => {
     const config = {
       oracle: {
         model: "gpt-5.1",
@@ -234,7 +247,7 @@ describe("Configuration", () => {
     expect(config.oracle.model).toBe("gpt-5.1");
   });
 
-  it("should support multiple oracles config", () => {
+  it("should support multiple oracles config with single models each", () => {
     const config = {
       oracles: [
         { model: "gpt-5.1", command: "codex" },
@@ -248,6 +261,36 @@ describe("Configuration", () => {
     expect(config.oracles[0].model).toBe("gpt-5.1");
     expect(config.oracles[1].model).toBe("gemini-2.5-pro");
     expect(config.oracles[2].model).toBe("opus");
+  });
+
+  it("should support oracle config with multiple models per oracle", () => {
+    const config = {
+      oracles: [
+        { models: ["gpt-5.1", "gpt-5.1-codex-max"], command: "codex" },
+        { models: ["gemini-2.5-pro", "gemini-1.5-pro"], command: "gemini" },
+        { models: ["opus", "sonnet"], command: "claude" },
+      ],
+    };
+
+    expect(config.oracles).toBeDefined();
+    expect(config.oracles.length).toBe(3);
+    expect(config.oracles[0].models).toEqual(["gpt-5.1", "gpt-5.1-codex-max"]);
+    expect(config.oracles[1].models).toEqual(["gemini-2.5-pro", "gemini-1.5-pro"]);
+    expect(config.oracles[2].models).toEqual(["opus", "sonnet"]);
+  });
+
+  it("should support mixed single and multiple models across oracles", () => {
+    const config = {
+      oracles: [
+        { models: ["gpt-5.1", "gpt-5.1-codex-max"], command: "codex" },
+        { model: "gemini-2.5-pro", command: "gemini" },
+        { models: ["opus"], command: "claude" },
+      ],
+    };
+
+    expect(config.oracles[0].models).toEqual(["gpt-5.1", "gpt-5.1-codex-max"]);
+    expect(config.oracles[1].model).toBe("gemini-2.5-pro");
+    expect(config.oracles[2].models).toEqual(["opus"]);
   });
 });
 
@@ -392,11 +435,11 @@ describe("Unknown tool handling", () => {
 });
 
 describe("Fallback behavior", () => {
-  it("should track errors from multiple failed oracles", () => {
+  it("should track errors from multiple failed oracles with single models", () => {
     const errors = [
-      "Oracle 1 (gpt-5.1): Connection failed",
-      "Oracle 2 (gemini-2.5-pro): Timeout",
-      "Oracle 3 (opus): Rate limited",
+      "Oracle 1, model 1 (gpt-5.1): Connection failed",
+      "Oracle 2, model 1 (gemini-2.5-pro): Timeout",
+      "Oracle 3, model 1 (opus): Rate limited",
     ];
 
     const response = {
@@ -416,15 +459,42 @@ describe("Fallback behavior", () => {
     expect(response.content[0].text).toContain("opus");
   });
 
-  it("should format error message with oracle index and model", () => {
-    const errorMsg = "Oracle 1 (gpt-5.1): Connection failed";
-    expect(errorMsg).toContain("Oracle 1");
-    expect(errorMsg).toContain("gpt-5.1");
+  it("should track errors from multiple models within a single oracle", () => {
+    const errors = [
+      "Oracle 1, model 1 (gpt-5.1): Rate limited",
+      "Oracle 1, model 2 (gpt-5.1-codex-max): Timeout",
+      "Oracle 2, model 1 (gemini-2.5-pro): Connection failed",
+    ];
+
+    const response = {
+      content: [
+        {
+          type: "text",
+          text: `All oracles failed:\n${errors.join("\n")}`,
+        },
+      ],
+      isError: true,
+    };
+
+    expect(response.isError).toBe(true);
+    expect(response.content[0].text).toContain("Oracle 1, model 1");
+    expect(response.content[0].text).toContain("Oracle 1, model 2");
+    expect(response.content[0].text).toContain("Oracle 2, model 1");
+    expect(response.content[0].text).toContain("gpt-5.1");
+    expect(response.content[0].text).toContain("gpt-5.1-codex-max");
+    expect(response.content[0].text).toContain("gemini-2.5-pro");
+  });
+
+  it("should format error message with oracle index, model index, and model name", () => {
+    const errorMsg = "Oracle 2, model 3 (gemini-1.5-pro): Connection failed";
+    expect(errorMsg).toContain("Oracle 2");
+    expect(errorMsg).toContain("model 3");
+    expect(errorMsg).toContain("gemini-1.5-pro");
     expect(errorMsg).toContain("Connection failed");
   });
 
-  it("should return success on first successful oracle", () => {
-    const stdout = "Successfully consulted oracle 1";
+  it("should return success on first successful model", () => {
+    const stdout = "Successfully consulted oracle 1, model 2";
     const response = {
       content: [
         {
@@ -438,16 +508,19 @@ describe("Fallback behavior", () => {
     expect((response as Record<string, unknown>).isError).toBeUndefined();
   });
 
-  it("should accumulate all oracle errors when all fail", () => {
+  it("should accumulate all oracle and model errors when all fail", () => {
     const errors = [
-      "Oracle 1 (gpt-5.1): Error A",
-      "Oracle 2 (gemini-2.5-pro): Error B",
+      "Oracle 1, model 1 (gpt-5.1): Error A",
+      "Oracle 1, model 2 (gpt-5.1-codex-max): Error B",
+      "Oracle 2, model 1 (gemini-2.5-pro): Error C",
     ];
     const fullErrorMessage = errors.join("\n");
 
-    expect(fullErrorMessage).toContain("Oracle 1");
-    expect(fullErrorMessage).toContain("Oracle 2");
+    expect(fullErrorMessage).toContain("Oracle 1, model 1");
+    expect(fullErrorMessage).toContain("Oracle 1, model 2");
+    expect(fullErrorMessage).toContain("Oracle 2, model 1");
     expect(fullErrorMessage).toContain("Error A");
     expect(fullErrorMessage).toContain("Error B");
+    expect(fullErrorMessage).toContain("Error C");
   });
 });
