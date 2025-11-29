@@ -2,3 +2,4 @@ node_modules/
 dist/
 *.log
 .DS_Store
+logs/.2c680f7025fdc2c2143cd082904ec250a8eb1e29-audit.json
