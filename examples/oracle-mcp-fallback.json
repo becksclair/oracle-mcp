@@ -1,0 +1,17 @@
+{
+  "oracles": [
+    {
+      "model": "gpt-5.1-codex-mini",
+      "reasoning": "medium",
+      "command": "codex"
+    },
+    {
+      "model": "gemini-2.5-pro",
+      "command": "gemini"
+    },
+    {
+      "model": "opus",
+      "command": "claude"
+    }
+  ]
+}

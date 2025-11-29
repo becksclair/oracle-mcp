@@ -9,8 +9,9 @@
 
 ## Architecture
 Single-file MCP server (src/index.ts) that provides one tool for consulting an oracle AI model via CLI:
-- **consult_oracle**: Invokes either:
+- **consult_oracle**: Invokes any of:
   - `codex exec --model <model> [-c reasoning_level=<level>] "<prompt>"` (for Codex)
+  - `gemini -p --model <model> "<prompt>"` (for Gemini)
   - `claude -p --model <model> "<prompt>"` (for Claude Code)
   
 Tool usage: For planning complex tasks or when <=90% confident on the best approach.
@@ -18,10 +19,13 @@ Tool usage: For planning complex tasks or when <=90% confident on the best appro
 Uses @modelcontextprotocol/sdk for MCP protocol implementation and stdio transport.
 
 ## Configuration
-The server reads `~/.oracle-mcp.json` if it exists to customize the oracle model, reasoning support, and command name. Defaults to:
-- model=gpt-5.1-codex-mini, reasoning=medium, command=codex
+The server reads `~/.oracle-mcp.json` if it exists to customize oracle models, reasoning support, and command names. Supports:
+- Single oracle: `oracle` field (backward compatible)
+- Multiple oracles with fallback: `oracles` array (tries each in sequence on failure)
 
-Example `~/.oracle-mcp.json` with Codex:
+Default (when no config exists): single Codex oracle with model=gpt-5.1-codex-mini, reasoning=medium
+
+Example `~/.oracle-mcp.json` with single Codex:
 ```json
 {
   "oracle": {
@@ -32,7 +36,38 @@ Example `~/.oracle-mcp.json` with Codex:
 }
 ```
 
-Example with Claude Code:
+Example with fallback chain (tries Codex, then Gemini, then Claude):
+```json
+{
+  "oracles": [
+    {
+      "model": "gpt-5.1-codex-mini",
+      "reasoning": "medium",
+      "command": "codex"
+    },
+    {
+      "model": "gemini-2.5-pro",
+      "command": "gemini"
+    },
+    {
+      "model": "opus",
+      "command": "claude"
+    }
+  ]
+}
+```
+
+Example with single Gemini:
+```json
+{
+  "oracle": {
+    "model": "gemini-2.5-pro",
+    "command": "gemini"
+  }
+}
+```
+
+Example with single Claude:
 ```json
 {
   "oracle": {

@@ -18,6 +18,7 @@ interface OracleConfig {
 
 interface OracleMcpConfig {
   oracle?: OracleConfig;
+  oracles?: OracleConfig[];
 }
 
 const DEFAULT_ORACLE_CONFIG: OracleConfig = {
@@ -54,6 +55,9 @@ export function buildOracleArgs(
     }
     args.push(prompt);
     return args;
+  } else if (command === "gemini" || command.includes("gemini")) {
+    // Gemini: gemini -p --model <model> "<prompt>"
+    return ["-p", "--model", model, prompt];
   } else {
     // Claude: claude -p --model <model> "<prompt>"
     return ["-p", "--model", model, prompt];
@@ -79,7 +83,18 @@ export function invokeOracle(
 
 const config = loadConfig();
 
-const oracleConfig: OracleConfig = config.oracle || DEFAULT_ORACLE_CONFIG;
+// Support both single oracle and multiple oracles (with fallback)
+let oracleConfigs: OracleConfig[];
+if (config.oracles && config.oracles.length > 0) {
+  oracleConfigs = config.oracles;
+} else if (config.oracle) {
+  oracleConfigs = [config.oracle];
+} else {
+  oracleConfigs = [DEFAULT_ORACLE_CONFIG];
+}
+
+// Primary oracle for descriptions
+const oracleConfig: OracleConfig = oracleConfigs[0];
 
 const server = new Server({
   name: "oracle-mcp",
@@ -126,43 +141,56 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
   if (name === "consult_oracle") {
     const prompt = (args as Record<string, unknown>).prompt as string;
-    try {
-      const cmdName = oracleConfig.command || "oracle";
-      const spawnArgs = buildOracleArgs(
-        cmdName,
-        oracleConfig.model,
-        oracleConfig.reasoning,
-        prompt
-      );
+    const errors: string[] = [];
 
-      const result = invokeOracle(cmdName, spawnArgs);
+    // Try each oracle in sequence (fallback)
+    for (let i = 0; i < oracleConfigs.length; i++) {
+      const cfg = oracleConfigs[i];
+      try {
+        const cmdName = cfg.command || "oracle";
+        const spawnArgs = buildOracleArgs(
+          cmdName,
+          cfg.model,
+          cfg.reasoning,
+          prompt
+        );
 
-      if (result.error) {
-        throw result.error;
+        const result = invokeOracle(cmdName, spawnArgs);
+
+        if (result.error) {
+          throw result.error;
+        }
+
+        if (result.status !== 0) {
+          throw new Error(`Command failed with status ${result.status}`);
+        }
+
+        return {
+          content: [
+            {
+              type: "text",
+              text: result.stdout,
+            } as TextContent,
+          ],
+        };
+      } catch (error) {
+        const errorMsg = error instanceof Error ? error.message : String(error);
+        errors.push(`Oracle ${i + 1} (${cfg.model}): ${errorMsg}`);
+        // Continue to next oracle if available
+        if (i < oracleConfigs.length - 1) {
+          continue;
+        }
+        // All oracles failed, return accumulated errors
+        return {
+          content: [
+            {
+              type: "text",
+              text: `All oracles failed:\n${errors.join("\n")}`,
+            } as TextContent,
+          ],
+          isError: true,
+        };
       }
-
-      if (result.status !== 0) {
-        throw new Error(`Command failed with status ${result.status}`);
-      }
-
-      return {
-        content: [
-          {
-            type: "text",
-            text: result.stdout,
-          } as TextContent,
-        ],
-      };
-    } catch (error) {
-      return {
-        content: [
-          {
-            type: "text",
-            text: `Error consulting oracle: ${error instanceof Error ? error.message : String(error)}`,
-          } as TextContent,
-        ],
-        isError: true,
-      };
     }
   }
 

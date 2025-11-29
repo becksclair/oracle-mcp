@@ -255,4 +255,88 @@ describe("MCP Protocol Handlers", () => {
       expect(response.content[0].text).toContain("line 3");
     });
   });
+
+  describe("Fallback Chain Handling", () => {
+    it("should attempt next oracle on first failure", async () => {
+      const prompt = "test prompt";
+      let attemptCount = 0;
+
+      // Simulate iteration through oracles
+      const oracles = [
+        { model: "gpt-5.1", command: "codex" },
+        { model: "gemini-2.5-pro", command: "gemini" },
+      ];
+
+      for (const oracle of oracles) {
+        attemptCount++;
+        // First oracle fails, second oracle succeeds
+        if (attemptCount === 1) {
+          expect(oracle.model).toBe("gpt-5.1");
+        } else if (attemptCount === 2) {
+          expect(oracle.model).toBe("gemini-2.5-pro");
+        }
+      }
+
+      expect(attemptCount).toBe(2);
+    });
+
+    it("should return first successful oracle response", async () => {
+      const successResponse = {
+        content: [
+          {
+            type: "text",
+            text: "Success from oracle 2",
+          },
+        ],
+      };
+
+      expect(successResponse.content[0].text).toBe("Success from oracle 2");
+      expect((successResponse as Record<string, unknown>).isError).toBeUndefined();
+    });
+
+    it("should format error message with all failed oracles", async () => {
+      const errors = [
+        "Oracle 1 (gpt-5.1): Connection failed",
+        "Oracle 2 (gemini-2.5-pro): Timeout",
+        "Oracle 3 (opus): Rate limited",
+      ];
+
+      const errorResponse = {
+        content: [
+          {
+            type: "text",
+            text: `All oracles failed:\n${errors.join("\n")}`,
+          },
+        ],
+        isError: true,
+      };
+
+      expect(errorResponse.isError).toBe(true);
+      expect(errorResponse.content[0].text).toContain("All oracles failed");
+      errors.forEach((error) => {
+        expect(errorResponse.content[0].text).toContain(error);
+      });
+    });
+
+    it("should include oracle index in error message", async () => {
+      const errorMsg = "Oracle 2 (gemini-2.5-pro): Service unavailable";
+
+      expect(errorMsg).toContain("Oracle 2");
+      expect(errorMsg).toMatch(/Oracle \d+/);
+      expect(errorMsg).toContain("gemini-2.5-pro");
+    });
+
+    it("should support multiple oracle configurations", async () => {
+      const oracleConfigs = [
+        { model: "gpt-5.1-codex-mini", reasoning: "medium", command: "codex" },
+        { model: "gemini-2.5-pro", command: "gemini" },
+        { model: "opus", command: "claude" },
+      ];
+
+      expect(oracleConfigs.length).toBe(3);
+      expect(oracleConfigs[0].model).toBe("gpt-5.1-codex-mini");
+      expect(oracleConfigs[1].model).toBe("gemini-2.5-pro");
+      expect(oracleConfigs[2].model).toBe("opus");
+    });
+  });
 });

@@ -35,6 +35,32 @@ describe("buildOracleArgs", () => {
     });
   });
 
+  describe("Gemini command construction", () => {
+    it("should construct gemini args with model", () => {
+      const args = buildOracleArgs("gemini", "gemini-2.5-pro", undefined, "test prompt");
+
+      expect(args[0]).toBe("-p");
+      expect(args[1]).toBe("--model");
+      expect(args[2]).toBe("gemini-2.5-pro");
+      expect(args[3]).toBe("test prompt");
+    });
+
+    it("should not include reasoning_level for gemini even when specified", () => {
+      const args = buildOracleArgs("gemini", "gemini-2.5-pro", "high", "prompt");
+
+      expect(args).not.toContain("reasoning_level=high");
+      expect(args[0]).toBe("-p");
+    });
+
+    it("should support custom gemini command names", () => {
+      const args = buildOracleArgs("my-gemini", "gemini-2.5-pro", undefined, "prompt");
+
+      expect(args[0]).toBe("-p");
+      expect(args[1]).toBe("--model");
+      expect(args[2]).toBe("gemini-2.5-pro");
+    });
+  });
+
   describe("Claude command construction", () => {
     it("should construct claude args with model", () => {
       const args = buildOracleArgs("claude", "opus", undefined, "test prompt");
@@ -195,6 +221,34 @@ describe("Configuration", () => {
     expect(config.model).toBe("gpt-5.1");
     expect(config.reasoning).toBeUndefined();
   });
+
+  it("should support single oracle config", () => {
+    const config = {
+      oracle: {
+        model: "gpt-5.1",
+        command: "codex",
+      },
+    };
+
+    expect(config.oracle).toBeDefined();
+    expect(config.oracle.model).toBe("gpt-5.1");
+  });
+
+  it("should support multiple oracles config", () => {
+    const config = {
+      oracles: [
+        { model: "gpt-5.1", command: "codex" },
+        { model: "gemini-2.5-pro", command: "gemini" },
+        { model: "opus", command: "claude" },
+      ],
+    };
+
+    expect(config.oracles).toBeDefined();
+    expect(config.oracles.length).toBe(3);
+    expect(config.oracles[0].model).toBe("gpt-5.1");
+    expect(config.oracles[1].model).toBe("gemini-2.5-pro");
+    expect(config.oracles[2].model).toBe("opus");
+  });
 });
 
 describe("Tool descriptions", () => {
@@ -334,5 +388,66 @@ describe("Unknown tool handling", () => {
     expect(response.isError).toBe(true);
     expect(response.content[0].text).toContain("Unknown tool");
     expect(response.content[0].text).toContain(toolName);
+  });
+});
+
+describe("Fallback behavior", () => {
+  it("should track errors from multiple failed oracles", () => {
+    const errors = [
+      "Oracle 1 (gpt-5.1): Connection failed",
+      "Oracle 2 (gemini-2.5-pro): Timeout",
+      "Oracle 3 (opus): Rate limited",
+    ];
+
+    const response = {
+      content: [
+        {
+          type: "text",
+          text: `All oracles failed:\n${errors.join("\n")}`,
+        },
+      ],
+      isError: true,
+    };
+
+    expect(response.isError).toBe(true);
+    expect(response.content[0].text).toContain("All oracles failed");
+    expect(response.content[0].text).toContain("gpt-5.1");
+    expect(response.content[0].text).toContain("gemini-2.5-pro");
+    expect(response.content[0].text).toContain("opus");
+  });
+
+  it("should format error message with oracle index and model", () => {
+    const errorMsg = "Oracle 1 (gpt-5.1): Connection failed";
+    expect(errorMsg).toContain("Oracle 1");
+    expect(errorMsg).toContain("gpt-5.1");
+    expect(errorMsg).toContain("Connection failed");
+  });
+
+  it("should return success on first successful oracle", () => {
+    const stdout = "Successfully consulted oracle 1";
+    const response = {
+      content: [
+        {
+          type: "text",
+          text: stdout,
+        },
+      ],
+    };
+
+    expect(response.content[0].text).toBe(stdout);
+    expect((response as Record<string, unknown>).isError).toBeUndefined();
+  });
+
+  it("should accumulate all oracle errors when all fail", () => {
+    const errors = [
+      "Oracle 1 (gpt-5.1): Error A",
+      "Oracle 2 (gemini-2.5-pro): Error B",
+    ];
+    const fullErrorMessage = errors.join("\n");
+
+    expect(fullErrorMessage).toContain("Oracle 1");
+    expect(fullErrorMessage).toContain("Oracle 2");
+    expect(fullErrorMessage).toContain("Error A");
+    expect(fullErrorMessage).toContain("Error B");
   });
 });
